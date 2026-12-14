@@ -13,6 +13,7 @@ permissions:
 
 env:
   AWS_REGION: eu-west-2
+  S3_DEPLOY_PREFIX: temperature-converter
 
 jobs:
   ci:
@@ -49,7 +50,7 @@ jobs:
         run: pip-audit -r requirements.txt
 
   deploy:
-    name: Deploy to Amazon S3
+    name: Deploy static frontend to Amazon S3
     needs: ci
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -66,10 +67,8 @@ jobs:
           role-to-assume: arn:aws:iam::988079434395:role/devsecops-github-s3
           aws-region: ${{ env.AWS_REGION }}
 
-      - name: Deploy application files
+      - name: Deploy frontend assets to a dedicated S3 prefix
         run: |
-          aws s3 sync . s3://devsecops-github-s3 \
+          aws s3 sync frontend/ "s3://devsecops-github-s3/${S3_DEPLOY_PREFIX}/" \
             --delete \
-            --exclude ".git/*" \
-            --exclude ".github/*" \
-            --exclude "README.md"
+            --only-show-errors
