@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="A simple Celsius and Fahrenheit temperature converter.">
+  <title>Temperature Converter</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="page">
+    <section class="converter" aria-labelledby="page-title">
+      <p class="eyebrow">TEMPERATURE TOOL</p>
+      <h1 id="page-title">Convert with confidence.</h1>
+      <p class="intro">Switch between Celsius and Fahrenheit in seconds.</p>
+
+      <form id="converter-form">
+        <label for="temperature">Temperature</label>
+        <div class="input-row">
+          <input id="temperature" name="temperature" type="number" step="any"
+            inputmode="decimal" placeholder="e.g. 25" required>
+          <label class="visually-hidden" for="unit">Input unit</label>
+          <select id="unit" name="unit">
+            <option value="celsius">°C</option>
+            <option value="fahrenheit">°F</option>
+          </select>
+        </div>
+        <button type="submit">Convert temperature</button>
+      </form>
+
+      <section class="result" aria-live="polite" aria-atomic="true">
+        <p class="result-label">RESULT</p>
+        <p id="result-value" class="result-value">—</p>
+        <p id="result-detail" class="result-detail">Enter a value to get started.</p>
+      </section>
+      <button id="reset" class="reset" type="button">Clear</button>
+    </section>
+    <footer>Built as a GitHub Actions → AWS S3 deployment demo.</footer>
+  </main>
+</body>
+</html>
