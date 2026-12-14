@@ -1,300 +1,171 @@
-# Temperature_App_CICD_AWS
+# Temperature Converter — GitHub Actions CI/CD to AWS S3
 
-# Secure CI/CD Pipeline with GitHub Actions, AWS OIDC & S3
+A small temperature-converter project used to demonstrate a CI/CD pipeline with GitHub Actions, automated Python checks, and passwordless AWS authentication through GitHub Actions OIDC.
 
-A production-oriented CI/CD pipeline for deploying a Python application to Amazon S3 using GitHub Actions, with integrated code quality checks, automated testing, SAST, dependency vulnerability scanning, and passwordless AWS authentication through GitHub Actions OIDC.
+The repository contains two separate parts:
 
----
+- **Static frontend:** a browser-based Celsius/Fahrenheit converter. GitHub Actions uploads only the files in `frontend/` to a dedicated prefix in an S3 bucket.
+- **Flask API:** a small Python API with automated tests. It is retained as an application/CI example; this workflow does **not** deploy or run Flask on S3.
 
-## 🏗️ Architecture
+S3 stores static files. It does not execute the Flask application.
+
+## Architecture
 
 ```text
-                    Developer
-                        │
-                        │ git push / pull request
-                        ▼
-                 ┌──────────────┐
-                 │   GitHub      │
-                 │ Repository    │
-                 └──────┬───────┘
-                        │
-                        ▼
-                ┌─────────────────┐
-                │ GitHub Actions  │
-                └────────┬────────┘
-                         │
-                 ┌───────▼────────┐
-                 │       CI       │
-                 │                │
-                 │ • Flake8       │
-                 │ • Pytest       │
-                 │ • Bandit       │
-                 │ • pip-audit    │
-                 └───────┬────────┘
-                         │
-                    CI succeeds
-                         │
-                         ▼
-                 ┌─────────────────┐
-                 │   Deploy Job    │
-                 │                 │
-                 │ GitHub OIDC     │
-                 └────────┬────────┘
-                          │
-                          ▼
-                  GitHub OIDC Provider
-                          │
-                          ▼
-                     AWS STS
-                          │
-                   Assume IAM Role
-                          │
-                          ▼
-              ┌─────────────────────┐
-              │ Dedicated IAM Role  │
-              │                     │
-              │ Least-privilege     │
-              │ S3 permissions      │
-              └──────────┬──────────┘
-                         │
-                         ▼
-                 ┌───────────────┐
-                 │   Amazon S3   │
-                 │               │
-                 │ Static Website │
-                 └───────┬───────┘
-                         │
-                         ▼
-                       Users
-
-````
-
-------
-## Project Overview
-This project demonstrates a secure CI/CD workflow that automatically validates, scans, and deploys a Python application to Amazon S3.
-
-The pipeline is designed around two stages:
-
-CI: Code quality, testing, and security validation
-CD: Secure deployment to AWS after CI succeeds
-
-Pull requests run the CI pipeline, while only successful pushes to the main branch trigger deployment.
-
-----
-## CI Pipeline
-The CI job performs four checks:
-
-### 1. Code Linting
-Flake8 checks Python code quality and style.
-```Bash
-flake8 .
-```
-### 2. Unit Testing
-Pytest runs the application's automated tests.
-```Bash
-bandit -r . -lll
-````
-
-### 3. Static Application Security Testing
-Bandit scans the Python source code for common security issues.
-```Bash
-bandit -r . -lll
-```
-The pipeline is configured to fail on high-severity findings.
-
-### 4. Dependency Vulnerability Scanning
-pip-audit checks Python dependencies against known vulnerabilities.
-```Bash
-pip-audit -r requirements.txt
-```
-A vulnerable Flask dependency was identified during development and upgraded to a fixed version.
-
-------
-## AWS Deployment
-Deployment uses GitHub Actions OIDC instead of long-lived AWS access keys.
-
-The authentication flow is:
-```
-GitHub Actions
-      │
-      ▼
-GitHub OIDC
-      │
-      ▼
-AWS STS
-      │
-      ▼
-Temporary AWS Credentials
-      │
-      ▼
-IAM Role
-      │
-      ▼
-Amazon S3
-```
-The deployment job requests an OIDC token and uses it to assume a dedicated IAM role through AWS STS.
-
-No AWS access keys are stored in GitHub Secrets.
-
-----
-## IAM Security
-The deployment IAM role follows the principle of least privilege.
-
-Trust Policy
-
-The role trust policy restricts access to:
-
-The specific GitHub repository
-The main branch
-GitHub's OIDC provider
-AWS STS as the intended audience
-
-The repository uses GitHub's immutable OIDC subject format:
-```
-repo:OWNER@OWNER-ID/REPOSITORY@REPOSITORY-ID:ref:refs/heads/main
+                    Pull request / push to main
+                                |
+                                v
+                         GitHub Actions
+                                |
+                                v
+                      Python CI quality gates
+                   +------------+------------+
+                   |            |            |
+                 Flake8       Pytest       Bandit
+                                              |
+                                          pip-audit
+                                |
+                         CI must pass
+                                |
+                   Push to main only?
+                                |
+                         Yes    |    No
+                          |     |     +--> Stop (no deploy)
+                          v
+                   GitHub Actions OIDC
+                          |
+                          v
+                        AWS STS
+                          |
+                    Assume IAM role
+                          |
+                          v
+                  Amazon S3 bucket/prefix
+                  temperature-converter/
+                          |
+                          v
+                 Static frontend assets
 ```
 
-------
-## Permissions Policy
-The role is limited to the S3 bucket used for deployment.
+## Repository structure
 
-Required permissions:
-```
-s3:ListBucket
-s3:GetObject
-s3:PutObject
-s3:DeleteObject
-```
-No ```AdministratorAccess``` or broad S3 permissions are used.
-
------
-## Deployment Strategy
-The workflow uses GitHub Actions job dependencies to create a deployment gate:
-```
-Pull Request
-     │
-     ▼
-    CI
-     │
-     ├── Lint
-     ├── Tests
-     ├── SAST
-     └── Dependency Scan
-     
-Push to main
-     │
-     ▼
-    CI
-     │
-     ▼
-CI Successful
-     │
-     ▼
-  Deploy
-     │
-     ▼
-    S3
-```
-The deployment job uses:
-```
-needs: CI
-```
-and only executes for pushes to main:
-```
-if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-```
-This ensures pull requests can validate the application without deploying it.
-
-----
-## Key Security Decisions
-| Decision                            | Reason                               |
-| ----------------------------------- | ------------------------------------ |
-| GitHub OIDC                         | Avoid long-lived AWS credentials     |
-| Temporary AWS credentials           | Reduce credential exposure           |
-| Dedicated IAM role                  | Isolate deployment permissions       |
-| Least-privilege S3 permissions      | Minimize AWS blast radius            |
-| Repository/branch trust restriction | Prevent unauthorized role assumption |
-| CI security gates                   | Detect issues before deployment      |
-| PR CI without deployment            | Validate changes before merging      |
-
-
-----
-## Troubleshooting & Lessons Learned
-### GitHub OIDC Authentication
-The initial ```AssumeRoleWithWebIdentity``` failure was caused by the IAM trust policy using the older GitHub OIDC subject format.
-
-The repository required GitHub's newer immutable subject format:
-```
-repo:OWNER@OWNER-ID/REPOSITORY@REPOSITORY-ID:ref:refs/heads/main
-```
-Updating the trust policy resolved the authentication failure.
-
-### Security Scanner Findings
-Bandit identified security findings in the application and tests. These were reviewed in context rather than blindly suppressed.
-
-### Dependency Vulnerability
-``` pip-audit ``` identified a vulnerability in the Flask dependency. The dependency was upgraded before the pipeline was considered complete.
-
-### GitHub Actions YAML
-Several workflow configuration errors were encountered during development, including incorrect indentation, action names, runner names, dependency syntax, and environment-variable expressions.
-
-These were resolved through debugging and validation of the workflow structure.
-
-----
-## Technologies
-- Python
-- Flask
-- GitHub Actions
-- GitHub OIDC
-- Flake8
-- Pytest
-- Bandit
-- pip-audit
-- AWS IAM
-- AWS STS
-- Amazon S3
-
-----
-
-## Project Structure
-```
-Temperature_App_CICD_AWS/
-│
+```text
+.
 ├── .github/
 │   └── workflows/
 │       └── cicd.yaml
-│
+├── frontend/
+│   ├── index.html
+│   ├── styles.css
+│   └── app.js
 ├── app.py
 ├── test_app.py
 ├── requirements.txt
 └── README.md
 ```
 
-----
-## Future Improvements
-This project is the foundation for a more advanced containerized deployment.
+## What the frontend does
 
-Planned extensions include:
+- Accepts a temperature in Celsius or Fahrenheit.
+- Converts it to the other unit in the browser.
+- Validates empty and invalid input.
+- Provides a responsive layout and an accessible live result announcement.
+- Uses plain HTML, CSS and JavaScript; no frontend build step or package manager is required.
 
-- Docker containerization
-- Amazon ECR
-- Amazon EKS
-- Kubernetes
-- Terraform
-- Container image security scanning
-- Helm
-- Prometheus & Grafana
-- Production-grade AWS networking
-- Private S3 + CloudFront
+## CI pipeline
 
-----
+The `ci` job runs for pull requests targeting `main` and pushes to `main`.
+
+| Check | Purpose |
+|---|---|
+| Flake8 | Checks Python code style and common errors |
+| Pytest | Runs the Flask API tests |
+| Bandit | Scans Python code for common security issues |
+| pip-audit | Checks installed project dependencies against known vulnerability advisories |
+
+Run the checks locally:
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip install flake8 pytest bandit pip-audit
+
+flake8 . --count --select=E9,F63,F7,F82 --show-source --statistics
+flake8 . --count --max-complexity=10 --max-line-length=127 --statistics
+pytest
+bandit -r . -lll
+pip-audit -r requirements.txt
+```
+
+## Deployment to AWS
+
+Deployment runs only after CI succeeds on a push to `main`. Pull requests run the CI checks but do not deploy.
+
+The deploy job:
+
+1. Requests a GitHub OIDC identity token.
+2. Uses AWS STS to assume the configured IAM role.
+3. Uploads the contents of `frontend/` to the `temperature-converter/` prefix in the S3 bucket.
+4. Uses `--delete` only within that deployment prefix so obsolete frontend files are removed without syncing or deleting unrelated bucket objects.
+
+The workflow does not upload the Flask source, tests, README, or GitHub workflow files.
+
+### AWS configuration required
+
+Before deployment can succeed, the AWS account must have:
+
+- A GitHub OIDC identity provider configured for `token.actions.githubusercontent.com`.
+- An IAM role whose trust policy allows this repository's `main` branch to assume it.
+- An IAM permissions policy scoped to the target bucket and the `temperature-converter/*` object prefix.
+- The target S3 bucket already created in `eu-west-2`.
+
+The deployment role needs permission to list the target bucket and write/delete objects under the deployment prefix. Keep the trust policy restricted to this repository and branch; do not use broad account-wide trust.
+
+The workflow currently references the existing role and bucket configuration. Confirm that the role trust policy, bucket name, region and permissions match your AWS account before merging or running a production deployment.
+
+### Is the S3 content publicly accessible?
+
+This workflow uploads the static assets; it does not change S3 Block Public Access, create a bucket policy, enable S3 static website hosting, or configure CloudFront.
+
+To serve the frontend to visitors, configure an approved delivery method separately, such as a private S3 origin behind CloudFront. Do not make the bucket public just to make the pipeline appear successful.
+
+## Flask API
+
+The Flask API remains in the repository and is tested by CI. It exposes:
+
+- `GET /` — health response.
+- `GET /convert?celsius=25` — converts Celsius to Fahrenheit.
+- A missing `celsius` parameter returns HTTP 400.
+
+Run it locally:
+
+```bash
+python -m pip install -r requirements.txt
+python app.py
+```
+
+Then open `http://localhost:8080/` or try `http://localhost:8080/convert?celsius=25`.
+
+The static frontend currently performs its conversion in browser JavaScript; it does not call this Flask API. Hosting the API would require a separate runtime such as a container service or application platform.
+
+## Security decisions demonstrated
+
+- GitHub OIDC instead of long-lived AWS access keys in GitHub Secrets.
+- Temporary AWS credentials issued through AWS STS.
+- A deployment job separated from CI and gated on successful CI.
+- Deployment restricted to pushes to `main`.
+- Deployment limited to the frontend directory and a dedicated S3 prefix.
+- No public-access or CloudFront configuration changes made by the workflow.
+
+## Scope and limitations
+
+This is a learning and portfolio project, not a claim of a production deployment. The workflow and application checks should pass in GitHub Actions, and the AWS-side OIDC trust and S3 permissions must be verified in the target account. A successful file upload alone does not prove that the frontend is publicly served.
+
+## Technologies
+
+Python · Flask · HTML · CSS · JavaScript · GitHub Actions · GitHub OIDC · AWS STS · IAM · Amazon S3 · Flake8 · Pytest · Bandit · pip-audit
 
 ## Author
-### Jane Obikwelu
 
-### Cloud / DevOps Engineer
-
-### AWS | Cloud Infrastructure | DevSecOps | Kubernetes | Terraform
-
-
-
+**Jane Obikwelu**  
+Cloud / DevOps Engineer  
+AWS · Cloud Infrastructure · DevSecOps · Kubernetes · Terraform
